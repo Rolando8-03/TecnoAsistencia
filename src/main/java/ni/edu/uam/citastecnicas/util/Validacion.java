@@ -41,16 +41,8 @@ public class Validacion {
     }
 
     public static String telefono(String valor) {
-        String limpio = texto(valor, "Teléfono", 20);
-
-        if (!limpio.matches("[0-9]+")) {
-            throw new IllegalArgumentException(
-                "El teléfono debe contener únicamente números del 0 al 9, "
-                    + "sin letras, espacios ni símbolos."
-            );
-        }
-
-        return limpio;
+        // Formato libre solicitado: solo obligatorio y límite de VARCHAR(20).
+        return texto(valor, "Teléfono", 20);
     }
 
     public static String correo(String valor) {
