@@ -1,6 +1,5 @@
 package ni.edu.uam.citastecnicas.controller;
 
-import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.layout.AnchorPane;
 import javafx.scene.control.*;
@@ -12,9 +11,12 @@ import ni.edu.uam.citastecnicas.dao.*;
 import ni.edu.uam.citastecnicas.db.ConexionDB;
 import ni.edu.uam.citastecnicas.model.*;
 import ni.edu.uam.citastecnicas.util.Alertas;
+import ni.edu.uam.citastecnicas.util.GestorTareas;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
 
 public class MainController {
     @FXML private AnchorPane contenido, clientes, citas;
@@ -26,7 +28,7 @@ public class MainController {
 
     private final ClienteDAO clienteDAO = new ClienteDAO();
     private final CitaTecnicaDAO citaDAO = new CitaTecnicaDAO();
-    private Thread hiloOperacion;
+    private final GestorTareas tareas = new GestorTareas();
     private boolean ocupado;
     private boolean cerrado;
 
@@ -75,84 +77,62 @@ public class MainController {
         LocalDate fecha = citasController.fechaFiltro();
 
         ejecutarEnSegundoPlano(() -> {
-            try {
-                if (!ConexionDB.comprobar()) {
-                    throw new SQLException("No se pudo comprobar la conexión.");
-                }
-                List<Cliente> todos = clienteDAO.buscar("");
-                List<Cliente> visibles = todos;
-                if (!busqueda.isEmpty()) {
-                    visibles = clienteDAO.buscar(busqueda);
-                }
-                List<CitaTecnica> citas = citaDAO.filtrar(estado, fecha);
-                // Una variable final permite utilizar el resultado dentro de runLater.
-                final List<Cliente> resultado = visibles;
-                Platform.runLater(() -> {
-                    if (cerrado) return;
-                    clientesController.mostrar(resultado);
-                    citasController.mostrar(citas, todos);
-                    liberarControles();
-
-                });
-            } catch (SQLException e) {
-                operacionFallida(e);
+            if (!ConexionDB.comprobar()) {
+                throw new SQLException("No se pudo comprobar la conexión.");
             }
+            comprobarInterrupcion();
+            List<Cliente> todos = clienteDAO.buscar("");
+            comprobarInterrupcion();
+            List<Cliente> visibles = busqueda.isEmpty() ? todos : clienteDAO.buscar(busqueda);
+            comprobarInterrupcion();
+            List<CitaTecnica> citas = citaDAO.filtrar(estado, fecha);
+            return new DatosPantalla(List.copyOf(visibles), List.copyOf(todos), List.copyOf(citas));
+        }, datos -> {
+            clientesController.mostrar(datos.visibles());
+            citasController.mostrar(datos.citas(), datos.todos());
         });
+    }
+
+    private record DatosPantalla(List<Cliente> visibles, List<Cliente> todos, List<CitaTecnica> citas) {}
+
+    private static void comprobarInterrupcion() throws InterruptedException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Recarga cancelada.");
     }
 
     public void refrescar() {
         actualizar();
     }
 
-    public void ejecutarEnSegundoPlano(Runnable trabajo) {
+    public <T> void ejecutarEnSegundoPlano(Callable<T> trabajo, Consumer<T> alCompletar) {
         if (ocupado || cerrado) return;
         ocupado = true;
         contenido.setDisable(true);
         btnClientes.setDisable(true);
         btnCitas.setDisable(true);
         indicador.setVisible(true);
-
-        // Thread y Runnable, igual que la práctica de hilos.
-        hiloOperacion = new Thread(() -> {
-            try {
-                if (!Thread.currentThread().isInterrupted()) {
-                    trabajo.run();
-                }
-            } catch (Exception e) {
-                operacionFallida(e);
-            }
-        });
-        hiloOperacion.setName("Hilo-JDBC-Citas");
-        hiloOperacion.setDaemon(true);
-        hiloOperacion.start();
+        // Task entrega éxito, error y cancelación en JavaFX; call() solo ejecuta JDBC.
+        tareas.ejecutar(trabajo, alCompletar, this::operacionFallida, this::liberarControles);
     }
 
     public void operacionCorrecta(String mensaje, Runnable limpiarFormulario) {
-        Platform.runLater(() -> {
-            if (cerrado) return;
-            limpiarFormulario.run();
-            liberarControles();
-            Alertas.mostrar(ventana(), Alert.AlertType.INFORMATION,
-                    "Operación realizada", mensaje);
-            // El guardado ya se confirmó: un error de recarga no lo deshace.
-            actualizar();
-        });
+        if (cerrado) return;
+        limpiarFormulario.run();
+        Alertas.mostrar(ventana(), Alert.AlertType.INFORMATION, "Operación realizada", mensaje);
+        // El guardado ya se confirmó: un error de recarga no lo deshace.
+        actualizar();
     }
 
-    public void operacionFallida(Exception error) {
-        Platform.runLater(() -> {
-            if (cerrado) return;
-            liberarControles();
-            Alert.AlertType tipo = Alert.AlertType.ERROR;
-            if (error instanceof IllegalArgumentException) tipo = Alert.AlertType.WARNING;
-            if (error instanceof SQLException) {
-                String codigo = ((SQLException) error).getSQLState();
-                if ("CLIENTE_CON_CITAS".equals(codigo) || "CITA_DUPLICADA".equals(codigo)) {
-                    tipo = Alert.AlertType.WARNING;
-                }
+    private void operacionFallida(Throwable error) {
+        if (cerrado) return;
+        Alert.AlertType tipo = Alert.AlertType.ERROR;
+        if (error instanceof IllegalArgumentException) tipo = Alert.AlertType.WARNING;
+        if (error instanceof SQLException) {
+            String codigo = ((SQLException) error).getSQLState();
+            if ("CLIENTE_CON_CITAS".equals(codigo) || "CITA_DUPLICADA".equals(codigo)) {
+                tipo = Alert.AlertType.WARNING;
             }
-            Alertas.mostrar(ventana(), tipo, "Operación rechazada", Alertas.mensaje(error));
-        });
+        }
+        Alertas.mostrar(ventana(), tipo, "Operación rechazada", Alertas.mensaje(error));
     }
 
     private void liberarControles() {
@@ -176,9 +156,8 @@ public class MainController {
     }
 
     public void cerrar() {
+        if (cerrado) return;
         cerrado = true;
-        if (hiloOperacion != null && hiloOperacion.isAlive()) {
-            hiloOperacion.interrupt();
-        }
+        tareas.close();
     }
 }

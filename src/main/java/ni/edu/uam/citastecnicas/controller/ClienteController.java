@@ -8,7 +8,6 @@ import ni.edu.uam.citastecnicas.dao.ClienteDAO;
 import ni.edu.uam.citastecnicas.model.Cliente;
 import ni.edu.uam.citastecnicas.util.*;
 import java.util.List;
-import java.sql.SQLException;
 
 public final class ClienteController {
     @FXML private TextField txtNombres,txtApellidos,txtTelefono,txtCorreo,txtBuscar;
@@ -83,24 +82,19 @@ public final class ClienteController {
             return;
         }
         final Cliente datosCliente = cliente;
+        // datosCliente e id se capturan en JavaFX antes de ejecutar el DAO.
         principal.ejecutarEnSegundoPlano(() -> {
-            try {
-                String mensaje;
-                if (accion.equals("registrar")) {
-                    dao.insertar(datosCliente);
-                    mensaje = "Cliente registrado correctamente.";
-                } else if (accion.equals("editar")) {
-                    dao.actualizar(datosCliente);
-                    mensaje = "Cliente actualizado correctamente.";
-                } else {
-                    dao.eliminar(id);
-                    mensaje = "Cliente eliminado correctamente.";
-                }
-                principal.operacionCorrecta(mensaje, () -> nuevo());
-            } catch (SQLException | IllegalArgumentException e) {
-                principal.operacionFallida(e);
+            if (accion.equals("registrar")) {
+                dao.insertar(datosCliente);
+                return "Cliente registrado correctamente.";
+            } else if (accion.equals("editar")) {
+                dao.actualizar(datosCliente);
+                return "Cliente actualizado correctamente.";
+            } else {
+                dao.eliminar(id);
+                return "Cliente eliminado correctamente.";
             }
-        });
+        }, mensaje -> principal.operacionCorrecta(mensaje, this::nuevo));
     }
     @FXML private void buscar() { principal.refrescar(); }
     @FXML private void limpiarBusqueda() { txtBuscar.clear(); principal.refrescar(); }

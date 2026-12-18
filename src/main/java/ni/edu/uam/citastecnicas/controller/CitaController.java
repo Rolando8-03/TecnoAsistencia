@@ -10,7 +10,6 @@ import ni.edu.uam.citastecnicas.util.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.sql.SQLException;
 
 public final class CitaController {
     @FXML private ComboBox<Cliente> cmbCliente;
@@ -110,24 +109,19 @@ public final class CitaController {
             return;
         }
         final CitaTecnica datosCita = cita;
+        // datosCita e id se capturan en JavaFX antes de ejecutar el DAO.
         principal.ejecutarEnSegundoPlano(() -> {
-            try {
-                String mensaje;
-                if (accion.equals("registrar")) {
-                    dao.insertar(datosCita);
-                    mensaje = "Cita registrada correctamente.";
-                } else if (accion.equals("editar")) {
-                    dao.actualizar(datosCita);
-                    mensaje = "Cita actualizada correctamente.";
-                } else {
-                    dao.eliminar(id);
-                    mensaje = "Cita eliminada correctamente.";
-                }
-                principal.operacionCorrecta(mensaje, () -> nuevo());
-            } catch (SQLException | IllegalArgumentException e) {
-                principal.operacionFallida(e);
+            if (accion.equals("registrar")) {
+                dao.insertar(datosCita);
+                return "Cita registrada correctamente.";
+            } else if (accion.equals("editar")) {
+                dao.actualizar(datosCita);
+                return "Cita actualizada correctamente.";
+            } else {
+                dao.eliminar(id);
+                return "Cita eliminada correctamente.";
             }
-        });
+        }, mensaje -> principal.operacionCorrecta(mensaje, this::nuevo));
     }
     @FXML private void filtrar() { principal.refrescar(); }
     @FXML private void limpiarFiltros() { cmbFiltroEstado.setValue("Todos"); dpFiltroFecha.setValue(null); principal.refrescar(); }
