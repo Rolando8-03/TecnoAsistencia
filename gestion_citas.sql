@@ -1,14 +1,6 @@
 -- =====================================================
--- PASO 1: ejecutar solamente esta instrucción
--- conectado a la base postgres, con autocommit.
--- =====================================================
-
-CREATE DATABASE gestion_citas;
-
-
--- =====================================================
--- PASO 2: abrir Query Tool conectado a gestion_citas.
--- Ejecutar todo lo que sigue.
+-- Crear la base aparte con sql/00_crear_base.sql.
+-- Ejecutar este archivo conectado a gestion_citas.
 -- =====================================================
 
 BEGIN;
